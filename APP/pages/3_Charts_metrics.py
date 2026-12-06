@@ -8,6 +8,8 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
 
+from county_utils import normalize_county  # shared join key (APP/county_utils.py)
+
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -143,13 +145,6 @@ def detect_coordinate_columns(df: pd.DataFrame):
     lat_col = find_column(df, ["latitude", "lat"])
     lon_col = find_column(df, ["longitude", "long", "lon", "lng"])
     return lat_col, lon_col
-
-
-def normalize_county(value) -> str:
-    """Normalize county labels for case-insensitive joins."""
-    if pd.isna(value):
-        return ""
-    return " ".join(str(value).strip().upper().split())
 
 
 def facility_category_from_dataset(dataset_name: str) -> str:

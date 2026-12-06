@@ -7,6 +7,8 @@ from plotly.subplots import make_subplots
 import numpy as np
 from datetime import datetime
 
+from county_utils import normalize_county  # shared join key (APP/county_utils.py)
+
 # Page configuration (must be first Streamlit command)
 st.set_page_config(
     page_title="County Performance | Kenya Health Dashboard",
@@ -107,8 +109,8 @@ def show_county_performance():
             # Get population
             pop = None
             if pop_df is not None:
-                county_upper = county.upper().strip()
-                matches = pop_df[pop_df['County'].str.upper().str.strip() == county_upper]
+                county_key = normalize_county(county)
+                matches = pop_df[pop_df['County'].map(normalize_county) == county_key]
                 if len(matches) > 0:
                     pop = matches.iloc[0]
             
