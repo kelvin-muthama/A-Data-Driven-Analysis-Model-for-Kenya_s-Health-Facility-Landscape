@@ -100,4 +100,4 @@ with col2:
 with col3:
     st.write('Telegram: @tel_tush')
 
-st.write('© 2024 | All Rights Reserved | Data Source: Social Health Authority (SHA) Kenya')
+st.write('© 2026 | All Rights Reserved | Data Source: Social Health Authority (SHA) Kenya')
