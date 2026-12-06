@@ -8,7 +8,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
 
-from county_utils import normalize_county  # shared join key (APP/county_utils.py)
+from county_utils import keph_label, normalize_county  # shared helpers (APP/county_utils.py)
 
 
 # ---------------------------------------------------------------------------
@@ -184,7 +184,13 @@ def load_all_datasets(data_path=DEFAULT_FACILITY_PATH) -> pd.DataFrame | None:
 
                 frame["facility_category"] = category
                 frame["ownership"] = ownership
-                frame["keph_level"] = keph_level
+                # Prefer each facility's own KEPH level; the per-dataset value in
+                # FACILITY_METADATA is only a fallback when the column is missing.
+                keph_source = find_column(frame, ["keph level", "keph_level"])
+                if keph_source:
+                    frame["keph_level"] = frame[keph_source].map(keph_label)
+                else:
+                    frame["keph_level"] = keph_level
                 frame["data_source"] = dataset
 
                 name_col = find_column(

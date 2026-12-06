@@ -7,7 +7,7 @@ from plotly.subplots import make_subplots
 import numpy as np
 from datetime import datetime
 
-from county_utils import normalize_county  # shared join key (APP/county_utils.py)
+from county_scoring import DEFAULT_WEIGHTS, compute_county_scores
 
 # Page configuration (must be first Streamlit command)
 st.set_page_config(
@@ -71,19 +71,18 @@ def show_county_performance():
         
         # Metric weights
         st.subheader("📊 Score Weights")
-        access_w = st.slider("Access Weight", 0, 100, 30, key="perf_access")
-        quality_w = st.slider("Quality Weight", 0, 100, 30, key="perf_quality")
-        efficiency_w = st.slider("Efficiency Weight", 0, 100, 20, key="perf_efficiency")
-        equity_w = st.slider("Equity Weight", 0, 100, 20, key="perf_equity")
-        
-        # Normalize
-        total = access_w + quality_w + efficiency_w + equity_w
-        if total != 100:
-            st.warning(f"Weights sum to {total}%")
-            norm = 100 / total
-        else:
-            norm = 1
-        
+        st.caption("Each score is a 0-100 rank among counties.")
+        access_w = st.slider("Access (facilities per 10k people)", 0, 100, DEFAULT_WEIGHTS["Access Score"], key="perf_access")
+        referral_w = st.slider("Referral capacity (KEPH 4+ per 100k)", 0, 100, DEFAULT_WEIGHTS["Referral Score"], key="perf_referral")
+        reach_w = st.slider("Geographic reach (facilities per 1,000 km²)", 0, 100, DEFAULT_WEIGHTS["Reach Score"], key="perf_reach")
+        weights = {"Access Score": access_w, "Referral Score": referral_w, "Reach Score": reach_w}
+
+        if sum(weights.values()) == 0:
+            st.error("Set at least one weight above zero.")
+            return
+        if sum(weights.values()) != 100:
+            st.info(f"Weights sum to {sum(weights.values())}; they are rescaled to 100%.")
+
         st.markdown("---")
         
         # Tier thresholds
@@ -100,60 +99,24 @@ def show_county_performance():
     
     # Calculate performance metrics
     with st.spinner("📊 Calculating county performance..."):
-        performance_data = []
-        counties = df[county_col].dropna().unique()
-        
-        for county in counties:
-            county_df = df[df[county_col] == county]
-            
-            # Get population
-            pop = None
-            if pop_df is not None:
-                county_key = normalize_county(county)
-                matches = pop_df[pop_df['County'].map(normalize_county) == county_key]
-                if len(matches) > 0:
-                    pop = matches.iloc[0]
-            
-            total_pop = pop['Total'] if pop is not None and pd.notna(pop.get('Total')) else 0
-            
-            # Calculate metrics
-            metrics = {
-                'County': county,
-                'Facilities': len(county_df),
-                'Facilities per 10k': (len(county_df) / (total_pop / 10000)) if total_pop > 0 else 0,
-                'KEPH 4+ %': (len(county_df[county_df['keph_level'].isin(['Level 4', 'Level 5', 'Level 6'])]) / len(county_df) * 100) if len(county_df) > 0 else 0,
-                'Population': total_pop,
-            }
-            
-            # Add access, quality, efficiency, equity scores
-            metrics['Access Score'] = min(100, metrics['Facilities per 10k'] / 5 * 100)
-            metrics['Quality Score'] = metrics['KEPH 4+ %']
-            metrics['Efficiency Score'] = min(100, metrics['Facilities'] / max(1, total_pop / 50000) * 100)
-            metrics['Equity Score'] = min(100, metrics['Facilities per 10k'] / 2 * 100)
-            
-            # Composite score
-            metrics['Composite Score'] = (
-                metrics['Access Score'] * (access_w * norm / 100) +
-                metrics['Quality Score'] * (quality_w * norm / 100) +
-                metrics['Efficiency Score'] * (efficiency_w * norm / 100) +
-                metrics['Equity Score'] * (equity_w * norm / 100)
-            )
-            
-            # Determine tier
-            if metrics['Composite Score'] >= tier1:
-                metrics['Tier'] = "🏆 Excellent"
-            elif metrics['Composite Score'] >= tier2:
-                metrics['Tier'] = "✅ Good"
-            elif metrics['Composite Score'] >= tier3:
-                metrics['Tier'] = "📊 Developing"
-            elif metrics['Composite Score'] >= 20:
-                metrics['Tier'] = "⚠️ Basic"
-            else:
-                metrics['Tier'] = "🚨 Critical"
-            
-            performance_data.append(metrics)
-        
-        perf_df = pd.DataFrame(performance_data)
+        perf_df = compute_county_scores(
+            df, pop_df, county_col=county_col, level_col="keph_level", weights=weights
+        )
+        if perf_df.attrs.get("unmatched"):
+            st.warning("No population data for: " + ", ".join(perf_df.attrs["unmatched"]))
+
+        def assign_tier(score):
+            if score >= tier1:
+                return "🏆 Excellent"
+            if score >= tier2:
+                return "✅ Good"
+            if score >= tier3:
+                return "📊 Developing"
+            if score >= 20:
+                return "⚠️ Basic"
+            return "🚨 Critical"
+
+        perf_df["Tier"] = perf_df["Composite Score"].map(assign_tier)
         perf_df = perf_df.sort_values('Composite Score', ascending=False).reset_index(drop=True)
         perf_df.insert(0, 'Rank', range(1, len(perf_df) + 1))
     
@@ -199,12 +162,12 @@ def show_county_performance():
         st.subheader("County Performance Leaderboard")
         
         # Display dataframe
-        display_cols = ['Rank', 'County', 'Composite Score', 'Tier', 'Facilities', 'Facilities per 10k', 'KEPH 4+ %']
+        display_cols = ['Rank', 'County', 'Composite Score', 'Tier', 'Facilities', 'Facilities per 10k', 'KEPH 4+ per 100k']
         st.dataframe(
             perf_df[display_cols].style.format({
                 'Composite Score': '{:.1f}%',
                 'Facilities per 10k': '{:.2f}',
-                'KEPH 4+ %': '{:.1f}%'
+                'KEPH 4+ per 100k': '{:.2f}'
             }),
             use_container_width=True,
             height=500,
@@ -282,7 +245,7 @@ def show_county_performance():
             st.plotly_chart(fig, use_container_width=True)
             
             # Comparison table
-            st.dataframe(compare_df[['County', 'Composite Score', 'Tier', 'Facilities', 'Facilities per 10k', 'KEPH 4+ %']], 
+            st.dataframe(compare_df[['County', 'Composite Score', 'Tier', 'Facilities', 'Facilities per 10k', 'KEPH 4+ per 100k']], 
                         use_container_width=True)
     
     with tab4:
@@ -297,33 +260,34 @@ def show_county_performance():
                 with st.expander(f"📍 {row['County']} - {row['Composite Score']:.1f}% ({row['Tier']})"):
                     st.metric("Facilities", row['Facilities'])
                     st.metric("Facilities per 10k", f"{row['Facilities per 10k']:.2f}")
-                    
-                    # Recommendations
-                    st.markdown("**💡 Recommendations:**")
-                    if row['Facilities per 10k'] < 2:
-                        st.markdown("- 🏥 Build new health centers")
-                    if row['KEPH 4+ %'] < 20:
-                        st.markdown("- 📈 Upgrade facilities to Level 4+")
-                    if row['Facilities'] < 10:
-                        st.markdown("- 🏗️ Prioritize new facility construction")
+                    st.metric("KEPH 4+ per 100k", f"{row['KEPH 4+ per 100k']:.2f}")
+
+                    # Weakest dimensions relative to other counties
+                    st.markdown("**💡 Weakest areas (rank among counties):**")
+                    for score, label in [("Access Score", "Access to facilities"),
+                                         ("Referral Score", "Referral capacity (KEPH 4+)"),
+                                         ("Reach Score", "Geographic reach")]:
+                        if row[score] < 25:
+                            st.markdown(f"- {label}: {row[score]:.0f}/100")
         
         with col2:
             st.markdown("### 📈 Performance Gaps")
             
-            # Calculate gaps
-            top_avg = perf_df.head(5)[['Facilities per 10k', 'KEPH 4+ %']].mean()
-            bottom_avg = perf_df.tail(5)[['Facilities per 10k', 'KEPH 4+ %']].mean()
-            
+            # Calculate gaps on the three 0-100 dimension scores
+            score_cols = ['Access Score', 'Referral Score', 'Reach Score']
+            top_avg = perf_df.head(5)[score_cols].mean()
+            bottom_avg = perf_df.tail(5)[score_cols].mean()
+
             gaps = pd.DataFrame({
-                'Metric': ['Facilities per 10k', 'KEPH Level 4+ %'],
-                'Top 5 Avg': [top_avg['Facilities per 10k'], top_avg['KEPH 4+ %']],
-                'Bottom 5 Avg': [bottom_avg['Facilities per 10k'], bottom_avg['KEPH 4+ %']]
+                'Metric': ['Access', 'Referral capacity', 'Geographic reach'],
+                'Top 5 Avg': top_avg.values,
+                'Bottom 5 Avg': bottom_avg.values
             })
-            
+
             fig = go.Figure()
             fig.add_trace(go.Bar(name='Top 5 Counties', x=gaps['Metric'], y=gaps['Top 5 Avg'], marker_color='#2ECC71'))
             fig.add_trace(go.Bar(name='Bottom 5 Counties', x=gaps['Metric'], y=gaps['Bottom 5 Avg'], marker_color='#E74C3C'))
-            fig.update_layout(title='Performance Gap Analysis', barmode='group', height=350)
+            fig.update_layout(title='Performance Gap Analysis (score 0-100)', barmode='group', height=350)
             st.plotly_chart(fig, use_container_width=True)
             
             # National averages

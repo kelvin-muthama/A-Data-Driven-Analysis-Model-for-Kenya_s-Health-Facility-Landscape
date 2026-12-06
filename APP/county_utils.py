@@ -25,3 +25,23 @@ def normalize_county(value) -> str:
     text = _APOSTROPHES.sub("", str(value).upper())
     text = _SEPARATORS.sub(" ", text)
     return " ".join(text.split())
+
+
+_KEPH_DIGIT = re.compile(r"(\d)")
+
+
+def keph_number(value):
+    """Return the numeric KEPH level (1-6) from labels like 'LEVEL 3A', or None.
+
+    Sub-levels (3A, 3B, 4B, 6A, 6B) collapse to their parent level.
+    """
+    if value is None or pd.isna(value):
+        return None
+    match = _KEPH_DIGIT.search(str(value))
+    return int(match.group(1)) if match else None
+
+
+def keph_label(value) -> str:
+    """Return 'Level N' for a raw KEPH value, or 'Unknown' if unparseable."""
+    number = keph_number(value)
+    return f"Level {number}" if number else "Unknown"
