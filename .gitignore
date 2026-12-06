@@ -1,0 +1,13 @@
+# Office / editor lock and temp files
+~$*
+~WRL*.tmp
+*.tmp
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.ipynb_checkpoints/
