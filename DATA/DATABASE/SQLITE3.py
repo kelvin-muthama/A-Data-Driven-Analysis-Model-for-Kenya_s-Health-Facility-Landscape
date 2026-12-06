@@ -39,7 +39,7 @@ csv_files = {
 
 # Read and add each CSV file to the database
 for file, table_name in csv_files.items():
-    csv_file_path = 'DATA/CLEANED DATA (CSV)/' + file
+    csv_file_path = 'APP/CLEANED DATA (CSV)/' + file
     try:
         # Read CSV file
         df = pd.read_csv(csv_file_path)

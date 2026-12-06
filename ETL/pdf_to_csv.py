@@ -9,7 +9,7 @@ from typing import List, Tuple, Dict, Optional
 
 # Constants
 INPUT_DIR = "DATA/SOURCE DATA/TXT/"
-OUTPUT_DIR = "DATA/CLEANED DATA (CSV)/"
+OUTPUT_DIR = "APP/CLEANED DATA (CSV)/"
 
 # File mappings
 INPUT_FILES = {
